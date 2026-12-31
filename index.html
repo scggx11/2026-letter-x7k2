@@ -791,7 +791,7 @@
         lb.classList.remove("open");
         document.body.style.overflow = "";
       }
-      function step(d) { cur = ((cur - 1 + d + TOTAL) % TOTAL) + 1; showLB(); }
+      function step(d) { cur = ((cur - 1 + d + TOTAL) % TOTAL) + 1; showLB(); playPageTurn(0.045); }
       document.getElementById("lbClose").addEventListener("click", closeLB);
       document.getElementById("lbPrev").addEventListener("click", function (e) { e.stopPropagation(); step(-1); });
       document.getElementById("lbNext").addEventListener("click", function (e) { e.stopPropagation(); step(1); });
@@ -836,6 +836,64 @@
         window.scrollTo({ top: 0, behavior: "smooth" });
       });
 
+      /* ---------- 翻页音效（WebAudio 合成纸声，无外部音频） ---------- */
+      var audioCtx = null;
+      var noiseBuffer = null;
+      function ensureAudio() {
+        try {
+          if (!audioCtx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            audioCtx = new AC();
+            var len = Math.floor(audioCtx.sampleRate * 1.2);
+            noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+            var data = noiseBuffer.getChannelData(0);
+            for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+          }
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          return audioCtx;
+        } catch (e) { return null; }
+      }
+      function playPageTurn(volume) {
+        var ctx = ensureAudio();
+        if (!ctx || !noiseBuffer) return;
+        try {
+          var t = ctx.currentTime;
+          var dur = 0.55;
+          // 主声：纸页扫过的沙沙声，带通频率先升后落，像纸面掠过空气
+          var src = ctx.createBufferSource();
+          src.buffer = noiseBuffer;
+          src.playbackRate.value = 0.92 + Math.random() * 0.16;
+          var bp = ctx.createBiquadFilter();
+          bp.type = "bandpass";
+          bp.Q.value = 0.7;
+          bp.frequency.setValueAtTime(520, t);
+          bp.frequency.exponentialRampToValueAtTime(2300, t + dur * 0.45);
+          bp.frequency.exponentialRampToValueAtTime(680, t + dur);
+          var g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(volume, t + 0.09);
+          g.gain.exponentialRampToValueAtTime(volume * 0.55, t + dur * 0.55);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+          src.start(t, Math.random() * 0.4); src.stop(t + dur + 0.05);
+          // 尾声：纸页落下时细碎的高频摩擦
+          var src2 = ctx.createBufferSource();
+          src2.buffer = noiseBuffer;
+          src2.playbackRate.value = 1.15 + Math.random() * 0.2;
+          var hp = ctx.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = 3200;
+          var g2 = ctx.createGain();
+          var t2 = t + dur * 0.5;
+          g2.gain.setValueAtTime(0.0001, t2);
+          g2.gain.exponentialRampToValueAtTime(volume * 0.32, t2 + 0.06);
+          g2.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.28);
+          src2.connect(hp); hp.connect(g2); g2.connect(ctx.destination);
+          src2.start(t2, Math.random() * 0.4); src2.stop(t2 + 0.35);
+        } catch (e) { /* 出不了声也不影响阅读 */ }
+      }
+
       /* ---------- 书架与在一起天数 ---------- */
       var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       var shelfView = document.getElementById("shelfView");
@@ -877,11 +935,13 @@
         onScroll();
       }
       document.getElementById("openBook2026").addEventListener("click", function () {
+        playPageTurn(0.2);
         if (reduceMotion) { showBook(); return; }
         shelfView.classList.add("leaving");
         setTimeout(showBook, 420);
       });
       backShelfBtn.addEventListener("click", function () {
+        playPageTurn(0.11);
         bookView.hidden = true;
         backShelfBtn.hidden = true;
         shelfView.hidden = false;
