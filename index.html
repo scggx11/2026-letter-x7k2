@@ -74,7 +74,7 @@
       }
       #shelfView.leaving { opacity: 0; transform: translateY(-14px); }
       #snow {
-        position: absolute; inset: 0; width: 100%; height: 100%;
+        position: absolute; top: 0; left: 0; width: 100%; height: min(100%, 100svh);
         pointer-events: none; z-index: 1;
       }
       .shelf-inner {
@@ -172,6 +172,59 @@
       .shelf-foot {
         margin-top: auto; padding-top: 16px; text-align: center;
         font-size: 12.5px; color: var(--muted); letter-spacing: .42em; text-indent: .42em;
+      }
+
+      /* ---------- 留言板 ---------- */
+      .messages { width: min(620px, 100%); margin: 34px auto 0; text-align: left; }
+      .messages .divider { margin: 10px auto 18px; }
+      .msg-sub {
+        text-align: center; font-size: 13.5px; color: var(--muted);
+        letter-spacing: .22em; text-indent: .22em; line-height: 1.9;
+      }
+      .msg-form {
+        margin-top: 26px; padding: 20px 20px 16px;
+        background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+        box-shadow: 0 10px 26px var(--shadow);
+      }
+      .msg-form input, .msg-form textarea {
+        width: 100%; font: inherit; font-size: 16px; color: var(--ink);
+        background: var(--paper); border: 1px solid var(--line); border-radius: 9px;
+        padding: 11px 14px; outline: none;
+      }
+      .msg-form input { width: min(190px, 62%); letter-spacing: .14em; }
+      .msg-form textarea {
+        margin-top: 12px; line-height: 1.8; letter-spacing: .04em;
+        resize: vertical; min-height: 84px;
+      }
+      .msg-form input::placeholder, .msg-form textarea::placeholder { color: var(--muted); }
+      .msg-form input:focus, .msg-form textarea:focus { border-color: var(--muted); }
+      .msg-form-foot {
+        margin-top: 12px; display: flex; align-items: center; gap: 14px;
+      }
+      .msg-error {
+        flex: 1; min-height: 1.5em; font-size: 12.5px;
+        color: var(--accent); letter-spacing: .08em; line-height: 1.6;
+      }
+      .msg-submit {
+        border: 0; border-radius: 999px; cursor: pointer;
+        background: var(--accent); color: #fdf6ea;
+        padding: 10px 26px 10px 30px; font: inherit; font-size: 14px;
+        letter-spacing: .3em; text-indent: .3em; white-space: nowrap;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .msg-submit:disabled { opacity: .55; cursor: wait; }
+      .msg-list { margin-top: 14px; }
+      .msg-empty {
+        padding: 30px 0 8px; text-align: center; font-size: 14px;
+        color: var(--muted); letter-spacing: .2em; text-indent: .2em; line-height: 1.9;
+      }
+      .msg-item { padding: 20px 6px 18px; border-top: 1px solid var(--line); }
+      .msg-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; }
+      .msg-name { font-size: 14.5px; font-weight: 600; color: var(--ink-soft); letter-spacing: .16em; }
+      .msg-date { font-size: 12.5px; color: var(--muted); letter-spacing: .14em; }
+      .msg-text {
+        margin-top: 9px; font-size: 16px; line-height: 1.95; letter-spacing: .03em;
+        color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word;
       }
       .book-view-in { animation: bookIn .65s ease both; }
       @keyframes bookIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
@@ -507,6 +560,22 @@
         <div class="shelf-plank" aria-hidden="true"></div>
 
         <p class="shelf-hint" id="shelfHint">点开这一册，慢慢读</p>
+
+        <!-- 留言板 -->
+        <section class="messages" aria-label="留言板">
+          <div class="divider">留 言</div>
+          <p class="msg-sub">想说的话，留在这里。</p>
+          <form class="msg-form" id="msgForm">
+            <input id="msgName" type="text" maxlength="20" autocomplete="name" placeholder="你的名字" aria-label="你的名字" />
+            <textarea id="msgText" rows="3" maxlength="500" placeholder="留一句话…" aria-label="留言内容"></textarea>
+            <div class="msg-form-foot">
+              <div class="msg-error" id="msgError" role="alert"></div>
+              <button type="submit" class="msg-submit" id="msgSubmit">留下</button>
+            </div>
+          </form>
+          <div class="msg-list" id="msgList"></div>
+        </section>
+
         <div class="shelf-foot">平淡且幸福</div>
       </div>
     </section>
@@ -1313,6 +1382,125 @@
         });
       });
 
+      /* ---------- 留言板：与上传共用同一个密码 ---------- */
+      var MSG_NAME_KEY = "ourMessagesName";
+      var msgList = document.getElementById("msgList");
+      var msgForm = document.getElementById("msgForm");
+      var msgName = document.getElementById("msgName");
+      var msgText = document.getElementById("msgText");
+      var msgError = document.getElementById("msgError");
+      var msgSubmit = document.getElementById("msgSubmit");
+      var msgPosting = false;
+      try { msgName.value = localStorage.getItem(MSG_NAME_KEY) || ""; } catch (e) { /* 忽略 */ }
+
+      function formatMsgDate(ts) {
+        var d = new Date(ts);
+        if (isNaN(d.getTime())) return "";
+        return d.getFullYear() + " 年 " + (d.getMonth() + 1) + " 月 " + d.getDate() + " 日";
+      }
+      /* 名字与正文一律 textContent 渲染，防 XSS */
+      function buildMsgItem(msg) {
+        var item = document.createElement("article");
+        item.className = "msg-item";
+        var meta = document.createElement("div");
+        meta.className = "msg-meta";
+        var name = document.createElement("span");
+        name.className = "msg-name";
+        name.textContent = msg.name || "";
+        var date = document.createElement("span");
+        date.className = "msg-date";
+        date.textContent = formatMsgDate(msg.ts);
+        meta.appendChild(name);
+        meta.appendChild(date);
+        var text = document.createElement("p");
+        text.className = "msg-text";
+        text.textContent = msg.text || "";
+        item.appendChild(meta);
+        item.appendChild(text);
+        return item;
+      }
+      function renderMessages(list) {
+        msgList.textContent = "";
+        if (!list.length) {
+          var empty = document.createElement("p");
+          empty.className = "msg-empty";
+          empty.textContent = "还没有留言，留第一句吧。";
+          msgList.appendChild(empty);
+          return;
+        }
+        list.slice().sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); })
+          .forEach(function (msg) { msgList.appendChild(buildMsgItem(msg)); });
+      }
+      /* 进入书架页时拉留言；网络失败就静默，书架其余功能不受影响 */
+      function loadMessages() {
+        fetch(PHOTO_API + "/messages")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) { if (Array.isArray(data)) renderMessages(data); })
+          .catch(function () { /* 静默 */ });
+      }
+      function postMessage(pw, name, text) {
+        return fetch(PHOTO_API + "/messages", {
+          method: "POST",
+          headers: { "X-Password": pw, "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name, text: text })
+        });
+      }
+      function onMessagePosted(name, text) {
+        try { localStorage.setItem(MSG_NAME_KEY, name); } catch (e) { /* 忽略 */ }
+        var empty = msgList.querySelector(".msg-empty");
+        if (empty) empty.remove();
+        msgList.insertBefore(buildMsgItem({ name: name, text: text, ts: Date.now() }), msgList.firstChild);
+        msgText.value = "";
+        msgError.textContent = "";
+        showToast("留言留下了。");
+      }
+      msgForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (msgPosting) return;
+        var name = msgName.value.trim();
+        var text = msgText.value.trim();
+        if (!name) { msgError.textContent = "先写下你的名字。"; msgName.focus(); return; }
+        if (!text) { msgError.textContent = "先写一句话。"; msgText.focus(); return; }
+        msgError.textContent = "";
+        var pw = storedPassword();
+        if (!pw) {
+          askPassword({
+            title: "输入密码",
+            desc: "只有知道密码的人，才能在这里留言。输对一次，这台设备下次就不用再输了。",
+            onSubmit: function (entered, ui) {
+              ui.busy();
+              postMessage(entered, name, text).then(function (r) {
+                if (r.status === 403) { ui.error("密码不对，再试一次。"); return; }
+                if (!r.ok) { ui.error("没留上，检查一下网络再试。"); return; }
+                savePassword(entered);
+                ui.done();
+                onMessagePosted(name, text);
+              }).catch(function () {
+                ui.error("没留上，检查一下网络再试。");
+              });
+            }
+          });
+          return;
+        }
+        msgPosting = true;
+        msgSubmit.disabled = true;
+        postMessage(pw, name, text).then(function (r) {
+          if (r.status === 403) {
+            clearPassword();
+            msgError.textContent = "密码不对，已清除本机保存的密码，再点「留下」重新输入。";
+            return;
+          }
+          if (!r.ok) { msgError.textContent = "没留上，检查一下网络再试。"; return; }
+          onMessagePosted(name, text);
+        }).catch(function () {
+          msgError.textContent = "没留上，检查一下网络再试。";
+        }).then(function () {
+          msgPosting = false;
+          msgSubmit.disabled = false;
+        });
+      });
+      loadMessages();
+
       var io = new IntersectionObserver(function (entries) {
         entries.forEach(function (en) {
           if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
@@ -1515,6 +1703,7 @@
         window.scrollTo(0, 0);
         bar.style.width = "0";
         startSnow();
+        loadMessages();
         (lastBookBtn || openBook2026Btn).focus({ preventScroll: true });
       });
       document.querySelectorAll(".book-next").forEach(function (b) {
@@ -1538,7 +1727,7 @@
       function sizeSnow() {
         var r = shelfView.getBoundingClientRect();
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
-        snowW = r.width; snowH = r.height;
+        snowW = r.width; snowH = Math.min(r.height, window.innerHeight || r.height);
         snowCanvas.width = Math.round(snowW * dpr);
         snowCanvas.height = Math.round(snowH * dpr);
         sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
