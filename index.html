@@ -1099,12 +1099,9 @@
         for (var name in ALBUMS) if (ALBUMS[name].set === set) return name;
         return null;
       }
+      /* 张数动态：内置 + 已上传，墙上实际几张就显示几张 */
       function updateCount(album) {
         var a = ALBUMS[album];
-        if (album === "baby") {
-          a.countEl.innerHTML = "都收在这里了。<br />点开任意一张，可以慢慢看。";
-          return;
-        }
         a.countEl.innerHTML = "一共 " + a.set.photos.length + " 张，都收在这里了。<br />点开任意一张，可以慢慢看。";
       }
       function renumberGallery(album) {
